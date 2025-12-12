@@ -1,0 +1,7 @@
+.terraform/*
+*.tfvars
+*.pem
+*.log
+.vscode/
+vpc.tfplan
+.terraform.lock.hcl
