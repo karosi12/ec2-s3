@@ -38,6 +38,8 @@ terraform apply -auto-approve vpc.tfplan   # Apply without manual confirmation
   - Refresh state: `terraform refresh`
   - Validate syntax: `terraform validate`
   - Format files: `terraform fmt -recursive`
+  - 
+![Diagram](./ec2-s3.drawio.png)
 
 ## Contact info
 - For more clarification, you can reach me by email at <adekayor@gmail.com>
