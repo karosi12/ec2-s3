@@ -25,10 +25,10 @@ resource "aws_vpc" "vpc_main" {
 
 # VPC Endpoint for S3, allowing EC2 instances to access S3 without going through the internet
 resource "aws_vpc_endpoint" "s3_endpoint" {
-  vpc_id =  aws_vpc.vpc_main.id
-  service_name = "com.amazonaws.${var.region}.s3"
+  vpc_id            = aws_vpc.vpc_main.id
+  service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
-  route_table_ids = [ aws_route_table.private_rt.id, aws_route_table.public_rt.id ]
+  route_table_ids   = [aws_route_table.private_rt.id, aws_route_table.public_rt.id]
 }
 
 # Subnets
@@ -153,26 +153,26 @@ data "aws_ami" "ubuntu" {
 
 
 resource "aws_security_group" "sg_public_instance" {
-  name = "${var.vpc_name}-sg-public"
+  name        = "${var.vpc_name}-sg-public"
   description = "Security group for ${var.vpc_name}-public"
-  vpc_id = aws_vpc.vpc_main.id  
-  
+  vpc_id      = aws_vpc.vpc_main.id
+
   # HTTP
   ingress {
-    description      = "Allow HTTP"
-    from_port        = 80
-    to_port          = 80
-    protocol         = "tcp"
-    cidr_blocks      = ["0.0.0.0/0"]
+    description = "Allow HTTP"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   # SSH
   ingress {
-    description      = "Allow SSH from my IP"
-    from_port        = 22
-    to_port          = 22
-    protocol         = "tcp"
-    cidr_blocks      = ["102.216.181.13/32"] # Replace with your IP address
+    description = "Allow SSH from my IP"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["102.216.181.6/32"] # Replace with your IP address
   }
 
   egress {
@@ -204,12 +204,12 @@ resource "aws_key_pair" "generated" {
 
 # EC2 Instance in Public Subnet
 resource "aws_instance" "public_instance" {
-  ami = data.aws_ami.ubuntu.id
-  instance_type = "t3.micro"
+  ami                         = data.aws_ami.ubuntu.id
+  instance_type               = "t3.micro"
   associate_public_ip_address = true
-  vpc_security_group_ids = [aws_security_group.sg_public_instance.id]
-  key_name = aws_key_pair.generated.key_name # Specify your key pair name here
-  subnet_id = aws_subnet.public_subnet.id
+  vpc_security_group_ids      = [aws_security_group.sg_public_instance.id]
+  key_name                    = aws_key_pair.generated.key_name # Specify your key pair name here
+  subnet_id                   = aws_subnet.public_subnet.id
 
   tags = {
     Name        = "${var.instance_name}-public-instance"
@@ -231,16 +231,44 @@ resource "aws_s3_bucket" "ec2_bucket" {
   }
 }
 
+resource "aws_s3_bucket_public_access_block" "block_public" {
+  bucket                  = aws_s3_bucket.ec2_bucket.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
 # Restrict S3 Bucket Access to VPC Endpoint
 resource "aws_s3_bucket_policy" "ec2_bucket_policy" {
   bucket = aws_s3_bucket.ec2_bucket.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      # ❌ Deny all access NOT from VPC Endpoint
       {
-        Effect = "Allow"
+        Sid       = "DenyAccessOutsideVPCE"
+        Effect    = "Deny"
         Principal = "*"
-        Action = "s3:*"
+        Action    = "s3:*"
+        Resource = [
+          aws_s3_bucket.ec2_bucket.arn,
+          "${aws_s3_bucket.ec2_bucket.arn}/*"
+        ]
+        Condition = {
+          StringNotEquals = {
+            "aws:SourceVpce" = aws_vpc_endpoint.s3_endpoint.id
+          }
+          StringNotLike = {
+            "aws:PrincipalArn" = "arn:aws:iam::<ACCOUNT_ID>:user/kayode" # Replace with your IAM user ARN to allow your user access
+          }
+        }
+      },
+      {
+        Sid       = "AllowAccessFromVPCE"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = "s3:*"
         Resource = [
           aws_s3_bucket.ec2_bucket.arn,
           "${aws_s3_bucket.ec2_bucket.arn}/*"
